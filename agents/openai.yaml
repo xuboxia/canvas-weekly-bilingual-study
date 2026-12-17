@@ -1,4 +1,4 @@
 interface:
-  display_name: "Canvas 每周学习讲义"
-  short_description: "Collect Canvas files; create Chinese, English or bilingual guides"
-  default_prompt: "Use $canvas-weekly-bilingual-study to collect my Canvas materials and build detailed weekly HTML lessons in my chosen language: Chinese, English or both (default)."
+  display_name: "Canvas Study Kit"
+  short_description: "Sort Canvas downloads and uploads and write weekly notes"
+  default_prompt: "Use $canvas-weekly-bilingual-study with the courses or files I select. Show missing material and follow my language preferences."

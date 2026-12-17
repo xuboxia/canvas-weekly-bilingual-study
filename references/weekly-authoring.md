@@ -14,7 +14,7 @@ For every lecturer-only addition, retain locally a short evidence excerpt, exact
 
 ## Language choice and teaching depth
 
-Use the selected `output_language`: `zh`, `en` or `both` (default). Single-language mode needs only that language; keep the same depth and source coverage. Each selected language independently explains definition and conditions, intuition, notation/units, steps with reasons, fully worked examples, and useful boundary/failure cases. Select relevant dimensions: an administrative note does not need a proof. Diagrams need explanations of axes/nodes/direction and conclusions; code needs inputs, outputs, state changes and design reasoning. Preserve runnable identifiers and official technical terms.
+Use the selected `output_language`: `zh`, `en` or `both`, following the learner’s preference. Single-language mode needs only that language; keep the same depth and source coverage. Each selected language independently explains definition and conditions, intuition, notation/units, steps with reasons, fully worked examples, and useful boundary/failure cases. Select relevant dimensions: an administrative note does not need a proof. Diagrams need explanations of axes/nodes/direction and conclusions; code needs inputs, outputs, state changes and design reasoning. Preserve runnable identifiers and official technical terms.
 
 In `both` mode, use side-by-side or consecutively paired Chinese/English explanations with equivalent depth. In every mode, titles, captions, table headers, warnings, glossary entries, practice prompts and worked answers follow the chosen language(s). Shared formulas/code are language-neutral; the surrounding explanation is not. Do not draft an extra translation for a single-language request.
 

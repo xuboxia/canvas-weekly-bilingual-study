@@ -8,18 +8,43 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'canvas-weekly-bilingual-study'
-ALLOWED = ['SKILL.md', 'README.md', 'LICENSE', 'VERSION', 'agents', 'scripts', 'references', 'assets', 'examples', 'tests']
+ALLOWED = ['LICENSE',
+           'README.md',
+           'SKILL.md',
+           'VERSION',
+           'agents/openai.yaml',
+           'assets/guide.css',
+           'assets/guide.js',
+           'examples/demo-slides.txt',
+           'examples/demo-transcript.txt',
+           'examples/finance/demo-slides.txt',
+           'examples/finance/demo-transcript.txt',
+           'examples/finance/week-01.html',
+           'examples/finance/week-01.json',
+           'examples/index.html',
+           'examples/week-01.html',
+           'examples/week-01.json',
+           'references/collection.md',
+           'references/getting-started.md',
+           'references/html-contract.md',
+           'references/weekly-authoring.md',
+           'scripts/archive_io.py',
+           'scripts/canvas_sync.py',
+           'scripts/import_materials.py',
+           'scripts/make_release.py',
+           'scripts/render_week.py',
+           'scripts/study_files.py',
+           'tests/test_helpers.py',
+           'tests/test_workflows.py']
 
 
 def build(out):
     version = (ROOT / 'VERSION').read_text().strip()
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     dest = out / f'{NAME}-v{version}.zip'
-    files = []
-    for name in ALLOWED:
-        p = ROOT / name
-        files.extend(p.rglob('*') if p.is_dir() else [p])
-    files = [p for p in files if p.is_file() and not p.is_symlink() and not any(x.startswith('.') or x == '__pycache__' for x in p.relative_to(ROOT).parts)]
+    files = [ROOT / name for name in ALLOWED]
+    if any(p.is_symlink() or not p.is_file() or p.resolve() != p for p in files):
+        raise ValueError('Package inputs must be ordinary release files')
     with zipfile.ZipFile(dest, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for path in sorted(files):
             info = zipfile.ZipInfo(f'{NAME}/{path.relative_to(ROOT).as_posix()}', date_time=(2026, 1, 1, 0, 0, 0))

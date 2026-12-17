@@ -1,22 +1,30 @@
 # Canvas Study Kit
 
-**Course files → teaching weeks → detailed HTML guides in English, Chinese or both.**
+Download slides, tutorials and exam papers from the Canvas courses you choose. If you already have the files, drop in a Canvas export or a few PDFs and lecture transcripts. You can stop after sorting the files or ask for notes on one teaching week.
 
-A reusable AI skill from [H1 Potential](https://h1potential.com/tools). Ask your browser-enabled AI agent to **automatically collect Canvas lecture slides, tutorial questions, official solutions, Final mock exams/past papers and lecture transcripts (the written text of the recording)**, and organise files by subject into Transcripts, Slides, Tutorials and Final Exam. Then combine each week's lectures into a detailed guide in your chosen language, including what the lecturer added beyond the slides.
+从 Canvas 下载你选的课程资料。已经有课件了？把导出包或文件交给助手就行。想知道老师上课补充了什么，可以把录课文字稿也放进去，按周整理成带页码和出处的讲义。
 
-**课程资料 → 教学周 → 中文、英文或中英双语 HTML 讲义。** **让具备浏览器或 Canvas 访问能力的 AI 自动抓取 slides、tutorial questions、官方解答和每节录播的 transcript（课堂文字稿）**，按科目保存到 Transcripts、Slides、Tutorials、Final Exam 四类，把 slides 与完整文字稿对应，保留老师补充的解释、例子和纠错。按所选语言完整讲清每个概念、例题和步骤；默认中英双语。
+[Download v1.4.0](https://github.com/xuboxia/canvas-weekly-bilingual-study/releases/download/v1.4.0/canvas-weekly-bilingual-study-v1.4.0.zip) · [H1 Potential](https://h1potential.com/#canvas) · [Setup and examples](references/getting-started.md)
 
-## Download and use / 下载与使用
+## Where to install it
 
-1. [Download the ZIP directly](https://h1potential.com/downloads/canvas-weekly-bilingual-study-v1.3.0.zip), or get it from [GitHub Releases](https://github.com/xuboxia/canvas-weekly-bilingual-study/releases/latest).
-2. Give the package to your AI assistant, or install its `canvas-weekly-bilingual-study` folder using the assistant's supported skill mechanism.
-3. Use the prompt below. The [getting-started guide](references/getting-started.md) explains capabilities and setup choices.
+| App | Installation |
+| --- | --- |
+| Claude | Upload the intact ZIP as a [custom skill](https://support.claude.com/en/articles/12512180-use-skills-in-claude) and enable it. Attach the class files you want to use. Your workspace needs Skills and file tools. |
+| Claude Code | Extract the folder to `~/.claude/skills/canvas-weekly-bilingual-study/`. In a new local session, type `/canvas-weekly-bilingual-study` followed by your request. |
+| Codex | Place the extracted folder under `~/.codex/skills/` and start a new session with `$canvas-weekly-bilingual-study`. |
 
-> 使用这个 skill，按科目整理我的 Canvas 资料，下载每节 lecture 的 TXT transcript，再按教学周生成详细中英双语 HTML。所有概念、例题和解题步骤都要完整双语；老师在 transcript 中补充的内容必须纳入并标注来源。讲义写得自然、清楚，少用口号和装饰性卡片。
+Claude 网页版可以在技能设置里直接上传 ZIP。Claude Code 和 Codex 需要解压，确认技能目录下一层就是 `SKILL.md`。旧版本先备份，学习资料另存。下载学校文件需要你授权的访问方式，网页版通常看不到你在本机登录的 Canvas。
 
-> Use this skill to organise my Canvas materials by subject, collect the TXT transcript for each lecture, and create detailed bilingual Chinese–English HTML guides by teaching week. Explain every concept, example and worked step in both languages. Include source-backed lecturer additions. Write clear, natural teaching prose with restrained formatting.
+## What to ask
 
-If Canvas access is unavailable, upload already-downloaded materials and request **study existing files** mode. 已有资料也可以直接使用，无需先连上 Canvas。
+> 只下载我这门课已发布的课件、习题和期末资料。把能拿到的录课文字稿也存下来，列出缺的文件。先不用做讲义。
+
+> I’ve attached the Week 3 slides and transcript. Explain the worked example on slide 12 in English. Mark anything the lecturer added and cite the transcript lines.
+
+> 这份是我导出的 Canvas 压缩包。把历年卷和对应答案放在一起。第 3 周讲义用中英双语，其他周先别做。
+
+With no Canvas access, the skill works with your own files. Never paste a login, cookie or API token into a chat. Use course materials only where your school allows them to be processed.
 
 ## Simple folders / 简单分类
 
@@ -47,7 +55,7 @@ The finance arithmetic uses a fictional case. For the general NPV method, see [O
 
 ## Choose your guide language / 选择讲义语言
 
-Specify the output language in your request; the default is **Chinese–English bilingual**. All three modes include the same full explanations, worked answers and source-backed lecturer additions. English-only and Chinese-only modes author only the requested language; you do not need to generate an unused translation first.
+Choose English, Chinese or both. An existing course preference takes priority over the conversation language. You can change it in your request. All three modes include the same full explanations, worked answers and source-backed lecturer additions. English-only and Chinese-only modes author only the requested language; you do not need to generate an unused translation first.
 
 | Mode / 模式 | Add to your prompt / 在提示词中说明 |
 | --- | --- |
@@ -75,6 +83,8 @@ Works with file-capable agents such as Codex, Claude and ChatGPT where the neces
 Python helpers require Python 3.10+. Only PDF/PPTX extraction needs optional packages (`pypdf`, `python-pptx`); you can use the assistant's existing document tools instead.
 
 ```bash
+python scripts/import_materials.py import "Week 3" --course Investments --out "Study Archive"
+python scripts/import_materials.py verify "Study Archive/Investments"
 python scripts/study_files.py inventory "Study Archive" --out inventory.json
 python scripts/render_week.py validate examples/week-01.json
 python scripts/render_week.py render examples/week-01.json --out examples/week-01.html
@@ -90,3 +100,7 @@ Use materials you are authorised to access. Keep course files, transcripts and d
 ## License
 
 [MIT](LICENSE) for the skill's original instructions, code and demo content. Third-party course materials retain their own rights and are not included or relicensed.
+
+## Changes in 1.4.0
+
+The offline importer accepts selected files, folders, ZIPs and Canvas IMSCC exports. It writes `uploads.json` separately from the API manifest. A refresh checks the on-disk copy before reusing it. If a file changed locally, it stays intact and a verified download gets its own name. Modules can point to published pages missing from the Pages list. A course with no discovered files is reported as incomplete.

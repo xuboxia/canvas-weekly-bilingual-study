@@ -13,6 +13,7 @@ import urllib.parse as U
 import urllib.request as R
 from html.parser import HTMLParser
 from pathlib import Path
+from archive_io import inside, prepare, save_json, store_file
 from study_files import is_midterm, classify, safe_name, sha256
 
 
@@ -23,7 +24,9 @@ def origin(url):
 
 class ScopedRedirect(R.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if U.urlsplit(newurl).scheme != 'https' and U.urlsplit(newurl).hostname not in {'127.0.0.1', 'localhost'}:
+        parts = U.urlsplit(newurl)
+        if not parts.hostname or parts.username or parts.password or (parts.scheme != 'https' and not (
+                origin(req.full_url) == origin(newurl) and parts.scheme == 'http' and parts.hostname in {'localhost', '127.0.0.1'})):
             raise ValueError('Refused insecure redirect')
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new and origin(req.full_url) != origin(newurl):
@@ -35,7 +38,7 @@ class Client:
     def __init__(self, base, token, opener=None):
         self.base = base.rstrip('/')
         u = U.urlsplit(self.base)
-        if u.scheme != 'https' and u.hostname not in {'127.0.0.1', 'localhost'}:
+        if not u.hostname or not (u.scheme == 'https' or (u.scheme == 'http' and u.hostname in {'127.0.0.1', 'localhost'})):
             raise ValueError('Canvas base URL must use HTTPS')
         if u.username or u.password or u.query or u.fragment or u.path not in {'', '/'}:
             raise ValueError('Supply only the Canvas origin, without path/credentials/query')
@@ -47,9 +50,11 @@ class Client:
             url = self.base + url if url.startswith('/') else url
             if origin(url) != origin(self.base) or not U.urlsplit(url).path.startswith('/api/v1/'):
                 raise ValueError('Refused off-origin API/pagination URL')
-        if U.urlsplit(url).scheme != 'https' and U.urlsplit(url).hostname not in {'localhost', '127.0.0.1'}:
+        parts = U.urlsplit(url)
+        if not parts.hostname or parts.username or parts.password or (parts.scheme != 'https' and not (
+                origin(self.base) == origin(url) and parts.scheme == 'http' and parts.hostname in {'localhost', '127.0.0.1'})):
             raise ValueError('Refused non-HTTPS file URL')
-        headers = {'User-Agent': 'CanvasWeeklyStudy/1.0', 'Accept': 'application/json' if api else '*/*'}
+        headers = {'User-Agent': 'CanvasWeeklyStudy/1.4', 'Accept': 'application/json' if api else '*/*'}
         if origin(url) == origin(self.base): headers['Authorization'] = 'Bearer ' + self.token
         for attempt in range(3):
             try: return self.opener.open(R.Request(url, headers=headers), timeout=45)
@@ -96,19 +101,20 @@ def error_label(exc):
 def sync_course(client, course_id, root, include_video=False, include_mst=False):
     cid = str(int(course_id))
     info = client.get(f'/api/v1/courses/{cid}')
-    course = Path(root) / f'{cid} - {safe_name(info.get("name", cid))}'
-    meta = course / '_Archive' / 'metadata'; meta.mkdir(parents=True, exist_ok=True)
-    original = course / '_Archive' / 'Original Exports'; original.mkdir(parents=True, exist_ok=True)
-    for category in ('Transcripts', 'Slides', 'Tutorials', 'Final Exam'): (course / category).mkdir(exist_ok=True)
-    previous_path = meta / 'manifest.json'
-    legacy_manifest = course / 'metadata' / 'manifest.json'
+    course = inside(Path(root), f'{cid} - {safe_name(info.get("name", cid))}')
+    meta = prepare(course)
+    previous_path = inside(meta, 'manifest.json')
+    legacy_manifest = inside(course, 'metadata/manifest.json')
     previous_source = previous_path if previous_path.exists() else legacy_manifest
     previous = json.loads(previous_source.read_text()) if previous_source.exists() else {}
+    if previous and str(previous.get('course_id')) != cid:
+        raise ValueError('Course does not match the saved manifest')
     old = {str(f['resource_id']): f for f in previous.get('resources', [])}
     report = {'course_id': cid, 'course': info.get('name', cid),
               'checked_at': dt.datetime.now(dt.timezone.utc).isoformat(),
               'resources': [], 'gaps': [], 'external_links': [], 'status': 'partial'}
     contexts, file_ids, file_meta, page_items = {}, set(), {}, []
+    linked_pages = set()
     def read_list(path, label):
         try: return list(client.pages(path))
         except Exception as e:
@@ -117,9 +123,13 @@ def sync_course(client, course_id, root, include_video=False, include_mst=False)
     def collect_links(body, context):
         p = Links(); p.feed(body)
         for url in p.urls:
+            if not url.strip() or url.startswith(('mailto:', 'data:', 'javascript:')):
+                continue
             absolute = U.urljoin(client.base + '/', url)
             split = U.urlsplit(absolute)
-            match = re.search(r'/(?:api/v1/)?(?:courses/\d+/)?files/(\d+)(?:/|$)', split.path)
+            if split.username or split.password:
+                continue
+            match = re.match(r'^/(?:api/v1/)?(?:courses/' + cid + r'/)?files/(\d+)(?:/|$)', split.path)
             if origin(absolute) == origin(client.base) and match:
                 fid = match.group(1); file_ids.add(fid); contexts.setdefault(fid, []).append(context)
             elif split.scheme in {'http','https'} and origin(absolute) != origin(client.base):
@@ -132,7 +142,11 @@ def sync_course(client, course_id, root, include_video=False, include_mst=False)
         module['items'] = items
         for item in items:
             context = module.get('name', '') + ' / ' + item.get('title', '')
-            if item.get('type') == 'File':
+            if item.get('published') is False:
+                continue
+            if item.get('type') == 'Page' and item.get('page_url'):
+                linked_pages.add(item['page_url'])
+            if item.get('type') == 'File' and str(item.get('content_id', '')).isdigit():
                 fid = str(item['content_id']); file_ids.add(fid); contexts.setdefault(fid, []).append(context)
             if item.get('external_url'): collect_links('<a href="' + item['external_url'].replace('"', '&quot;') + '">', context)
     page_items = read_list(f'/api/v1/courses/{cid}/pages?include[]=body', 'pages')
@@ -141,17 +155,37 @@ def sync_course(client, course_id, root, include_video=False, include_mst=False)
         if front.get('page_id') not in {p.get('page_id') for p in page_items}: page_items.append(front)
     except urllib.error.HTTPError as e:
         if e.code != 404: report['gaps'].append({'area': 'front_page', 'reason': error_label(e)})
+    # Modules can expose published pages that are absent from the Pages listing.
+    seen = {p.get('url') for p in page_items}
+    page_items.extend({'url': slug} for slug in sorted(linked_pages - seen) if slug not in {'.', '..'})
     for p in page_items:
+        if p.get('published') is False or p.get('locked_for_user'):
+            continue
         if 'body' not in p:
             try: p.update(client.get(f'/api/v1/courses/{cid}/pages/' + U.quote(str(p['url']), safe='')))
             except Exception as e:
                 report['gaps'].append({'area': 'page', 'id': p.get('page_id'), 'reason': error_label(e)}); continue
+        if p.get('published') is False or p.get('locked_for_user'):
+            continue
         collect_links(p.get('body') or '', p.get('title', ''))
     for f in read_list(f'/api/v1/courses/{cid}/files', 'files listing'):
         fid = str(f['id']); file_ids.add(fid); file_meta[fid] = f
     # Page bodies are course sources; keep them local, never in a public skill release.
-    (meta / 'pages.json').write_text(json.dumps(page_items, ensure_ascii=False, indent=2))
-    (meta / 'modules.json').write_text(json.dumps(modules, ensure_ascii=False, indent=2))
+    # Strip temporary URL credentials from private snapshots as well as the review list.
+    def clean(value):
+        if isinstance(value, list):
+            return [clean(v) for v in value]
+        if isinstance(value, dict):
+            return {k:clean(v) for k,v in value.items() if k.lower() not in
+                    {'access_token', 'token', 'verifier', 'signature', 'authorization'}}
+        if isinstance(value, str):
+            value = re.sub(r"""(https?://)[^\s'"<>/]+@""", r'\1', value)
+            value = re.sub(r"""((?:https?://|/)[^\s'"<>?#]*)[?#][^\s'"<>]*""", r'\1', value)
+        return value
+    save_json(meta / 'pages.json', clean(page_items))
+    save_json(meta / 'modules.json', clean(modules))
+    if not file_ids:
+        report['gaps'].append({'area':'files', 'status':'no_files_discovered'})
     for fid in sorted(file_ids, key=int):
         entry = {'resource_id': fid, 'source_url': f'{client.base}/courses/{cid}/files/{fid}', 'context': contexts.get(fid, []), 'week': None, 'mapping_status': 'unreviewed'}
         try:
@@ -166,13 +200,11 @@ def sync_course(client, course_id, root, include_video=False, include_mst=False)
             if not include_video and (Path(name).suffix.lower() in {'.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v'} or str(f.get('content-type', '')).startswith('video/')):
                 entry['status'] = 'out_of_scope'; report['resources'].append(entry); continue
             prev = old.get(fid, {})
-            prev_file = course / prev.get('path', '__missing__')
+            prev_file = inside(course, prev.get('path', '__missing__'))
             if prev.get('source_updated_at') and prev.get('source_updated_at') == f.get('updated_at') and prev_file.is_file() and sha256(prev_file) == prev.get('sha256'):
-                dest = course / role / prev_file.name
-                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest = inside(course, Path(role) / prev_file.name)
                 if dest != prev_file:
-                    if dest.exists() and sha256(dest) != prev['sha256']: raise ValueError('Reclassification would overwrite another file')
-                    if not dest.exists(): shutil.copy2(prev_file, dest)
+                    dest = store_file(prev_file, course, role, prev_file.name, prev['sha256'])
                 entry.update(path=dest.relative_to(course).as_posix(), sha256=prev['sha256'], bytes=prev['bytes'], status='verified')
             else:
                 fd, temp = tempfile.mkstemp(prefix='canvas-', suffix='.part', dir=meta); os.close(fd)
@@ -187,23 +219,21 @@ def sync_course(client, course_id, root, include_video=False, include_mst=False)
                         if name.lower().endswith('.pdf') and check.read(5) != b'%PDF-': raise ValueError('PDF header mismatch')
                     if 'text/html' in content_type and not name.lower().endswith(('.html','.htm')): raise ValueError('Unexpected HTML login/error response')
                     digest = sha256(temp)
-                    dest = course / role / f'{fid}-{digest[:12]}-{name}'
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    if dest.exists(): temp.unlink()
-                    else: temp.replace(dest)
+                    dest = store_file(temp, course, role, f'{fid}-{digest[:12]}-{name}', digest)
                     entry.update({'path': dest.relative_to(course).as_posix(), 'bytes': dest.stat().st_size, 'sha256': digest, 'status': 'verified'})
                 finally:
                     Path(temp).unlink(missing_ok=True)
         except Exception as e:
-            entry.update({'status': 'download_failed', 'reason': error_label(e)})
+            denied = isinstance(e, urllib.error.HTTPError) and e.code in {401, 403}
+            entry.update({'status': 'access_denied' if denied else 'download_failed', 'reason': error_label(e)})
         report['resources'].append(entry)
-        previous_path.write_text(json.dumps(report, ensure_ascii=False, indent=2))
+        save_json(previous_path, report)
     report['external_links'] = list({(e['url'],e['context']):e for e in report['external_links']}.values())
     # External pages/transcripts always require the browser coverage audit.
     report['status'] = 'canvas_files_verified' if not report['gaps'] and all(x['status'] in {'verified', 'out_of_scope'} for x in report['resources']) else 'partial'
     report['lecture_capture_status'] = 'browser_review_required'
-    previous_path.write_text(json.dumps(report, ensure_ascii=False, indent=2))
-    return {'course_id':cid, 'status':report['status'], 'verified':sum(x['status']=='verified' for x in report['resources']), 'gaps':len(report['gaps']), 'external_links':len(report['external_links'])}
+    save_json(previous_path, report)
+    return {'course_id':cid, 'status':report['status'], 'verified':sum(x['status']=='verified' for x in report['resources']), 'gaps':len(report['gaps']) + sum(x['status'] not in {'verified', 'out_of_scope'} for x in report['resources']), 'external_links':len(report['external_links'])}
 
 
 def main():

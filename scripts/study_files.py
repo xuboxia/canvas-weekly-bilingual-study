@@ -25,6 +25,9 @@ def safe_name(value):
         return 'untitled'
     if name.split('.')[0].upper() in {'CON', 'PRN', 'AUX', 'NUL', *[f'COM{i}' for i in range(1, 10)], *[f'LPT{i}' for i in range(1, 10)]}:
         name = '_' + name
+    if len(name.encode('utf-8')) > 178:
+        suffix = Path(name).suffix[:16]
+        name = name.encode('utf-8')[:120].decode('utf-8', 'ignore') + suffix
     return name
 
 
@@ -37,16 +40,16 @@ def classify(path, context=''):
     """Suggest one of four learner folders; retain precise provenance in metadata."""
     s = (str(path) + ' ' + context).lower().replace('_', ' ')
     suffix = Path(path).suffix.lower()
-    if 'transcript' in s or '文字稿' in s:
+    if 'transcript' in s or any(word in s for word in ('文字稿','字幕','逐字稿')) or suffix in {'.vtt','.srt'}:
         return 'Transcripts'
     # A file called "mid-semester test with solutions final.pdf" is still MST.
     if is_midterm(path, context):
         return '_Archive/Other'
-    if re.search(r'\b(final exam|finals|exams?|mock|past papers?|sample paper|specimen)\b|期末|历年|模拟卷', s):
+    if re.search(r'\b(final exam|finals|exams?|mock|past papers?|sample paper|specimen)\b|期末|历年|往年卷|模拟卷', s):
         return 'Final Exam'
-    if re.search(r'\b(tutorials?|tute|workshops?|labs?|solutions?|solns?|answers?|scaffold)\b|\b\w+sol\.', s):
+    if re.search(r'\b(tutorials?|tute|workshops?|labs?|solutions?|solns?|answers?|scaffold)\b|\b\w+sol\.|习题课|辅导课|作业解答|练习课', s):
         return 'Tutorials'
-    if re.search(r'\b(lectures?|slides?|notes|module\s*\d+|week\s*\d+)\b', s):
+    if re.search(r'\b(lectures?|slides?|notes|module\s*\d+|week\s*\d+)\b|课件|讲义|幻灯片', s):
         return 'Slides'
     if re.search(r'\b(datasets?|tutorial files)\b', s) or suffix in {'.rmd', '.csv', '.java', '.py', '.kts', '.ipynb'}:
         return 'Tutorials'
@@ -58,12 +61,14 @@ def extract_zip(source, out, max_bytes=4 * 1024**3):
     out.mkdir(parents=True, exist_ok=True)
     skipped, members = [], []
     with zipfile.ZipFile(source) as z:
+        if len(z.infolist()) > 25000:
+            raise ValueError('Too many ZIP members')
         if sum(i.file_size for i in z.infolist()) > max_bytes:
             raise ValueError('ZIP exceeds extraction byte limit')
         for i in z.infolist():
             name = i.filename.replace('\\', '/')
             rel = PurePosixPath(name)
-            if rel.is_absolute() or '..' in rel.parts or re.match(r'^[A-Za-z]:', name):
+            if not rel.parts or rel.is_absolute() or '..' in rel.parts or re.match(r'^[A-Za-z]:', name):
                 raise ValueError('Unsafe ZIP member path')
             if stat.S_ISLNK(i.external_attr >> 16):
                 skipped.append({'path': name, 'reason': 'symlink'})
@@ -72,18 +77,26 @@ def extract_zip(source, out, max_bytes=4 * 1024**3):
                 skipped.append({'path': name, 'reason': 'cache_or_hidden'})
                 continue
             dest = out.joinpath(*rel.parts)
-            if not dest.resolve().is_relative_to(out):
+            if any(p.is_symlink() for p in (dest, *dest.parents) if p.is_relative_to(out)) or not dest.resolve().is_relative_to(out):
                 raise ValueError('ZIP member escapes destination')
             if i.is_dir():
                 continue
             members.append((i, dest))
         # Validate all names before writing any member. Existing differing files are never replaced.
+        if len({p for _, p in members}) != len(members):
+            raise ValueError('Duplicate ZIP member')
         for i, dest in members:
-            data = z.read(i)
-            if dest.exists() and dest.read_bytes() != data:
-                raise ValueError(f'Extraction would overwrite a differing file: {dest.name}')
+            if dest.exists():
+                digest = hashlib.sha256()
+                with z.open(i) as src:
+                    for block in iter(lambda: src.read(1024 * 1024), b''):
+                        digest.update(block)
+                if sha256(dest) != digest.hexdigest():
+                    raise ValueError(f'Extraction would overwrite a differing file: {dest.name}')
+                continue
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
+            with z.open(i) as src, dest.open('xb') as target:
+                shutil.copyfileobj(src, target)
     return {'written': len(members), 'skipped': skipped, 'original_sha256': sha256(source)}
 
 

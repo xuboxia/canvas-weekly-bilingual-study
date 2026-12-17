@@ -24,13 +24,33 @@ Refresh / 更新：
 
 ## Choose the output language / 选择生成语言
 
-Use `English only`, `中文` or `Chinese–English bilingual` in your request. Default: bilingual. The language you type the request in is separate from the requested guide language. Single-language mode does not need to generate another translation first; every mode retains the complete explanations, worked answers, transcript additions and source checks.
+Use `English only`, `中文` or `Chinese–English bilingual` in your request. A new guide follows your request, saved course choice or conversation language, in that order. Single-language mode does not need to generate another translation first; every mode retains the complete explanations, worked answers, transcript additions and source checks.
 
 - **English only:** “Use this skill with my slides and lecture transcripts to create detailed weekly HTML guides entirely in English. Include all worked steps and lecturer additions with sources. Use English for headings, captions, answers and navigation too.”
 - **中文：** “使用这个 skill，结合 slides 和完整 transcript，按教学周生成纯中文 HTML。正文、例题、解答、图注和界面都用中文，纳入教授补充并标注来源，保留必要技术术语和代码标识符。”
 - **中英双语：** “生成完整中英双语讲义，每个概念和解题步骤都在两种语言中讲清楚。”
 
 The author records the choice as `output_language: "en"`, `"zh"` or `"both"` in each guide JSON. Refresh keeps that choice unless you request a change. Bilingual HTML has display-language controls; single-language HTML contains only the chosen language.
+
+## Claude and Claude Code / 安装
+
+For [Claude custom skills](https://support.claude.com/en/articles/12512180-use-skills-in-claude), choose Upload a skill, select the original ZIP and enable it. Add the course files in your study chat, never to the skill ZIP. Without an authorised Canvas connection, use these uploads. Download results before leaving a hosted workspace.
+
+For [Claude Code](https://code.claude.com/docs/en/skills), put the extracted folder in `~/.claude/skills/`. Confirm that `~/.claude/skills/canvas-weekly-bilingual-study/SKILL.md` exists. Start a new session, then try `/canvas-weekly-bilingual-study Organise the files I selected and flag any missing lecture transcripts.` Codex uses `~/.codex/skills/` and `$canvas-weekly-bilingual-study`. Respect a custom skills directory if configured.
+
+先用示例检查安装也可以。让助手只读 `examples/finance/demo-slides.txt` 和 `examples/finance/demo-transcript.txt`，指出老师补充了哪一句，给出行号。演示不需要 Canvas 登录。按科目导入自己的文件时，每门课单独建一个目录，保留原始文件。
+
+## Import and check files / 导入与核对
+
+Run from the skill directory, using absolute paths for the class files and a separate output directory. Choose the input yourself. The helper never searches your home folder. It omits midterms and videos unless requested with `--include-mst` or `--include-video`. It skips hidden files and symbolic links. Review proposed folders before relying on them. Folder counts cover the saved inventory for this course. Keep original exports and code projects together to preserve dependencies. The import helper copies files for study, not for running code.
+
+```bash
+python3 scripts/import_materials.py import "/path/to/Week 3.zip" --course Investments --out "/path/to/Study Archive"
+python3 scripts/import_materials.py verify "/path/to/Study Archive/Investments"
+python3 scripts/import_materials.py verify "/path/to/Study Archive/123 - Investments" --source canvas
+```
+
+A result of `files_verified` covers file bytes only. Code 2 means something is missing, changed or unresolved, or the input was invalid. The Canvas API and uploads have separate manifests. With only uploaded files, the helper cannot tell whether a class meeting or a whole week is missing. Timestamps and exam years still need evidence.
 
 ## Compatibility / 兼容方式
 
